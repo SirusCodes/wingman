@@ -24,7 +24,6 @@ Wingman is a conversational AI application that:
 - Python 3.13 or higher
 - Postgres database (for conversation persistence)
 - API keys for:
-  - Google Generative AI (`GOOGLE_API_KEY`)
   - Cloudflare Workers AI (`CF_ACCOUNT_ID`, `CF_AI_API_TOKEN`)
   - Chroma Vector Database (`CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`)
 - Admin credentials for authentication (`ADMIN_NAME`, `ADMIN_PASSWORD`)
