@@ -33,9 +33,9 @@ required_env_vars = [
     "CF_AI_API_TOKEN",
     "ADMIN_NAME",
     "ADMIN_PASSWORD",
-    "CHROMA_API_KEY",
-    "CHROMA_TENANT",
-    "CHROMA_DATABASE",
+    "ZILLIZ_ENDPOINT",
+    "ZILLIZ_TOKEN",
+    "ZILLIZ_DATABASE",
     "POSTGRES_URL",
     "SYSTEM_PROMPT_PATH",
 ]

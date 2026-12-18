@@ -14,7 +14,7 @@ Wingman is a conversational AI application that:
 
 ## ✨ Key Features
 
-- **Vector-Based Retrieval**: Uses Chroma vector database for semantic document search
+- **Vector-Based Retrieval**: Uses Milvus for semantic document search
 - **Persistent Conversations**: Maintains conversation threads with full history using Postgres
 - **Tool-Integrated Agents**: LangChain agents with tool calling capabilities
 - **Streaming Responses**: Real-time chat streaming for responsive UI
@@ -25,7 +25,7 @@ Wingman is a conversational AI application that:
 - Postgres database (for conversation persistence)
 - API keys for:
   - Cloudflare Workers AI (`CF_ACCOUNT_ID`, `CF_AI_API_TOKEN`)
-  - Chroma Vector Database (`CHROMA_API_KEY`, `CHROMA_TENANT`, `CHROMA_DATABASE`)
+  - Hosted Zilliz Cloud (`ZILLIZ_ENDPOINT`, `ZILLIZ_DATABASE`, `ZILLIZ_TOKEN`)
 - Admin credentials for authentication (`ADMIN_NAME`, `ADMIN_PASSWORD`)
 
 ## 🚀 Setup
@@ -110,7 +110,7 @@ Send a message and get a streaming response.
 - **Framework**: FastAPI
 - **AI/ML**: LangChain, LanGraph
 - **LLMs**: Google Generative AI, Cloudflare Workers AI
-- **Vector Database**: Chroma
+- **Vector Database**: Milvus
 - **Document Processing**: BeautifulSoup4, PyPDF
 - **Web Framework**: Uvicorn (FastAPI default)
 
