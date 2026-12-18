@@ -40,7 +40,7 @@ def store_portfolio(url: str, data_id: str, user_id: str) -> list[str]:
         split.metadata.update({"data_id": data_id, "source": url})
 
     store = get_vector_store(collection_name=user_id)
-    return store.add_documents(section_splits)
+    return [str(doc_id) for doc_id in store.add_documents(section_splits)]
 
 
 def store_blog(url: str, data_id: str, user_id: str) -> list[str]:
@@ -77,7 +77,7 @@ def store_blog(url: str, data_id: str, user_id: str) -> list[str]:
 
         for split in text_splits:
             split.metadata.update({"data_id": data_id, "source": url})
-        doc_ids.extend(store.add_documents(text_splits))
+        doc_ids.extend(str(doc_id) for doc_id in store.add_documents(text_splits))
 
     return doc_ids
 
@@ -98,8 +98,7 @@ def store_pdf_doc(file_path: str, data_id: str, user_id: str) -> list[str]:
 
     store = get_vector_store(collection_name=user_id)
 
-    doc_ids = store.add_documents(all_splits)
-    return doc_ids
+    return [str(doc_id) for doc_id in store.add_documents(all_splits)]
 
 
 def crawl_website(
