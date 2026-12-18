@@ -12,6 +12,8 @@ def get_vector_store(collection_name: str) -> Milvus:
     vector_store = Milvus(
         collection_name=collection_name,
         embedding_function=embeddings,
+        auto_id=True,
+        enable_dynamic_field=True,
         connection_args={
             "uri": os.environ["ZILLIZ_ENDPOINT"],
             "token": os.environ["ZILLIZ_TOKEN"],

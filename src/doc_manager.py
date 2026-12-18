@@ -11,7 +11,9 @@ from src.store import get_vector_store
 def clear_documents_with_data_id(data_id: str, user_id: str) -> None:
     """Clear documents with the given data_id from the vector store."""
     store = get_vector_store(collection_name=user_id)
-    store.delete(expr=f"data_id == {json.dumps(data_id)}")
+    if store.client.has_collection(store.collection_name):
+        if not store.delete(expr=f"data_id == {json.dumps(data_id)}"):
+            raise RuntimeError(f"Failed to clear documents for data_id {data_id!r}")
 
 
 def store_portfolio(url: str, data_id: str, user_id: str) -> list[str]:
