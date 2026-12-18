@@ -47,7 +47,9 @@ class ChatCache(AgentMiddleware):
         if not isinstance(last_message, HumanMessage):
             return
 
-        if not self.vector_store.client.has_collection(self.vector_store.collection_name):
+        if not self.vector_store.client.has_collection(
+            self.vector_store.collection_name
+        ):
             return
 
         query = last_message.content
@@ -111,7 +113,8 @@ class ChatCache(AgentMiddleware):
 @asynccontextmanager
 async def get_agent():
     chat_model = ChatCloudflareWorkersAI(
-        model_name="@cf/qwen/qwen3-30b-a3b-fp8", temperature=0.7
+        model_name=os.getenv("CF_CHAT_MODEL", "@cf/meta/llama-3.2-3b-instruct"),
+        temperature=0.7,
     )
 
     async with AsyncPostgresSaver.from_conn_string(
