@@ -15,8 +15,8 @@ from langchain.agents.middleware import (
     SummarizationMiddleware,
 )
 from langchain_core.documents import Document
+from langchain_milvus import Milvus
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
-from langchain_core.vectorstores import VectorStore
 from langchain_core.prompts import PromptTemplate
 
 
@@ -34,7 +34,7 @@ def system_prompt(request: ModelRequest) -> str:
 
 
 class ChatCache(AgentMiddleware):
-    def __init__(self, vector_store: VectorStore):
+    def __init__(self, vector_store: Milvus):
         self.vector_store = vector_store
 
     @hook_config(can_jump_to=["end"])
@@ -45,6 +45,9 @@ class ChatCache(AgentMiddleware):
 
         last_message = messages[-1]
         if not isinstance(last_message, HumanMessage):
+            return
+
+        if not self.vector_store.client.has_collection(self.vector_store.collection_name):
             return
 
         query = last_message.content

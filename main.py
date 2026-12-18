@@ -38,6 +38,7 @@ required_env_vars = [
     "ZILLIZ_DATABASE",
     "POSTGRES_URL",
     "SYSTEM_PROMPT_PATH",
+    "GOOGLE_API_KEY",
 ]
 for var in required_env_vars:
     if var not in os.environ:
