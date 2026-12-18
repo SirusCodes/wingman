@@ -1,3 +1,4 @@
+import json
 from urllib.parse import urljoin, urlparse
 from langchain_community.document_loaders import PyPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter, HTMLSectionSplitter
@@ -10,7 +11,7 @@ from src.store import get_vector_store
 def clear_documents_with_data_id(data_id: str, user_id: str) -> None:
     """Clear documents with the given data_id from the vector store."""
     store = get_vector_store(collection_name=user_id)
-    store.delete(where={"metadata.data_id": data_id})
+    store.delete(expr=f"data_id == {json.dumps(data_id)}")
 
 
 def store_portfolio(url: str, data_id: str, user_id: str) -> list[str]:
