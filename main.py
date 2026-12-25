@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from langchain_core.messages import (
     AIMessage,
+    AIMessageChunk,
     AnyMessage,
     HumanMessage,
     SystemMessage,
@@ -63,6 +64,9 @@ class TokenCount(BaseModel):
     input_tokens: int | None = Field(None, description="Number of input tokens")
     output_tokens: int | None = Field(None, description="Number of output tokens")
     total_tokens: int | None = Field(None, description="Total number of tokens")
+    cached_input_tokens: int | None = Field(
+        None, description="Number of input tokens served from prompt cache"
+    )
 
 
 MessageType = Literal[
@@ -199,6 +203,9 @@ def get_chat_responses() -> dict[int | str, dict[str, Any]]:
                                     "input_tokens": {"type": ["integer", "null"]},
                                     "output_tokens": {"type": ["integer", "null"]},
                                     "total_tokens": {"type": ["integer", "null"]},
+                                    "cached_input_tokens": {
+                                        "type": ["integer", "null"]
+                                    },
                                 },
                             },
                             "is_cached": {"type": "boolean"},
@@ -249,19 +256,53 @@ async def stream_chat_events(
     - LLM action information
     """
     try:
-        # Stream events from the agent
+        # Stream events from the agent (token chunks + graph state values)
         admin_name = os.environ["ADMIN_NAME"]
-        async with get_agent() as agent:
-            async for event in agent.astream(
+        streamed_text_for_turn = False
+        async with get_agent(thread_id=thread_id) as agent:
+            async for mode, payload in agent.astream(
                 {"messages": [HumanMessage(content=prompt)]},
-                stream_mode="values",
+                stream_mode=["messages", "values"],
                 context={
                     "admin_name": admin_name,
                     "user_id": user_id,
                 },
                 config={"configurable": {"thread_id": thread_id}},
             ):
-                # Extract the last message from the event5
+                if mode == "messages":
+                    if not isinstance(payload, tuple) or len(payload) != 2:
+                        continue
+                    chunk, metadata = payload
+                    if not isinstance(chunk, AIMessageChunk):
+                        continue
+                    node_name = (
+                        metadata.get("langgraph_node")
+                        if isinstance(metadata, dict)
+                        else None
+                    )
+                    if node_name and node_name != "model":
+                        continue
+                    if chunk.tool_calls or chunk.tool_call_chunks:
+                        continue
+                    if isinstance(chunk.content, str) and chunk.content:
+                        streamed_text_for_turn = True
+                        chunk_event = {
+                            "thread_id": thread_id,
+                            "type": "AIMessage",
+                            "content": chunk.content,
+                            "tokens": None,
+                            "is_cached": False,
+                            "action": "generating",
+                            "tool_calls": None,
+                            "reason": "Composing response",
+                        }
+                        yield f"data: {json.dumps(chunk_event)}\n\n"
+                    continue
+
+                if not isinstance(payload, dict):
+                    continue
+                event = payload
+                # Extract the last message from the event
                 if "messages" in event and event["messages"]:
                     message: AnyMessage = event["messages"][-1]
 
@@ -304,6 +345,8 @@ async def stream_chat_events(
                         else:
                             action = "generating"
                             reason = "Composing response"
+                            if streamed_text_for_turn:
+                                content = ""
                     elif isinstance(message, HumanMessage):
                         action = "received_prompt"
                         reason = "Understanding your request"
@@ -331,18 +374,21 @@ async def stream_chat_events(
                     # Extract token usage information
                     tokens = None
                     if isinstance(message, AIMessage) and message.usage_metadata:
+                        usage = message.usage_metadata
+                        input_token_details = usage.get("input_token_details") or {}
+                        cached_input_tokens = input_token_details.get("cache_read")
+                        input_tokens = usage.get("input_tokens")
+                        output_tokens = usage.get("output_tokens")
                         tokens = TokenCount(
-                            input_tokens=message.usage_metadata.get("input_tokens"),
-                            output_tokens=message.usage_metadata.get("output_tokens"),
+                            input_tokens=input_tokens,
+                            output_tokens=output_tokens,
                             total_tokens=(
-                                (
-                                    message.usage_metadata.get("input_tokens", 0)
-                                    + message.usage_metadata.get("output_tokens", 0)
-                                )
-                                if message.usage_metadata.get("input_tokens")
-                                and message.usage_metadata.get("output_tokens")
+                                input_tokens + output_tokens
+                                if input_tokens is not None
+                                and output_tokens is not None
                                 else None
                             ),
+                            cached_input_tokens=cached_input_tokens,
                         )
 
                     # Check if response is from cache
