@@ -1,6 +1,6 @@
 import json
 import os
-from typing import AsyncGenerator, Literal
+from typing import Any, AsyncGenerator, Literal
 
 import dotenv
 from fastapi import FastAPI, HTTPException, Form
@@ -84,6 +84,16 @@ ActionType = Literal[
 ]
 
 
+class ToolCallInfo(BaseModel):
+    """Details for a tool call initiated by the agent"""
+
+    name: str = Field(..., description="Name of the tool being called")
+    args: dict | None = Field(None, description="Arguments passed to the tool")
+    reason: str | None = Field(
+        None, description="Human-readable explanation of why the tool is being called"
+    )
+
+
 class ChatEvent(BaseModel):
     """Individual event in the streaming response"""
 
@@ -98,9 +108,29 @@ class ChatEvent(BaseModel):
         None,
         description="What the LLM is doing (e.g., 'thinking', 'calling_tool', 'generating')",
     )
-    tool_name: str | None = Field(
-        None, description="Name of the tool being called (if action is 'calling_tool')"
+    tool_calls: list[ToolCallInfo] | None = Field(
+        None, description="Detailed tool calls when action is 'calling_tool'"
     )
+    reason: str | None = Field(
+        None, description="Human-readable reason for the current action"
+    )
+
+
+def describe_tool_call(name: str, args: dict | None) -> str:
+    """Build a short human-readable explanation for a tool call."""
+    if isinstance(args, dict):
+        model_reason = str(args.get("reason", "")).strip()
+        if model_reason:
+            return model_reason
+    if name == "get_data" and isinstance(args, dict):
+        query = str(args.get("query", "")).strip()
+        if query:
+            return f'Searching resume, blog & portfolio for "{query}"'
+        return "Searching resume, blog & portfolio"
+    if isinstance(args, dict) and args:
+        arg_preview = ", ".join(f"{k}={v}" for k, v in list(args.items())[:2])
+        return f"Running {name} ({arg_preview})"
+    return f"Running {name}"
 
 
 def get_message_type(message: AnyMessage) -> MessageType:
@@ -140,7 +170,7 @@ app.add_middleware(
 )
 
 
-def get_chat_responses():
+def get_chat_responses() -> dict[int | str, dict[str, Any]]:
     """Generate OpenAPI responses for chat endpoint"""
     return {
         200: {
@@ -184,7 +214,18 @@ def get_chat_responses():
                                     None,
                                 ],
                             },
-                            "tool_name": {"type": ["string", "null"]},
+                            "tool_calls": {
+                                "type": ["array", "null"],
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {"type": "string"},
+                                        "args": {"type": ["object", "null"]},
+                                        "reason": {"type": ["string", "null"]},
+                                    },
+                                },
+                            },
+                            "reason": {"type": ["string", "null"]},
                         },
                     }
                 }
@@ -227,26 +268,69 @@ async def stream_chat_events(
                     # Determine action based on message type and content
                     message_type = get_message_type(message)
                     action: ActionType | None = None
-                    tool_name: str | None = None
+                    tool_calls_payload: list[dict] | None = None
+                    reason: str | None = None
+                    content = (
+                        message.content.strip()
+                        if isinstance(message.content, str)
+                        else ""
+                    )
                     if isinstance(message, AIMessage):
                         if message.tool_calls:
                             action = "calling_tool"
-                            # Extract tool names from tool calls
-                            tool_names = [
-                                tc.get("name", tc.get("tool", "unknown"))
-                                for tc in message.tool_calls
-                            ]
-                            tool_name = ", ".join(tool_names) if tool_names else None
+                            model_note = content
+                            content = ""
+                            tool_calls_payload = []
+                            for tc in message.tool_calls:
+                                tc_name = tc.get("name") or "unknown"
+                                tc_args = (
+                                    tc.get("args")
+                                    if isinstance(tc.get("args"), dict)
+                                    else None
+                                )
+                                tc_reason = describe_tool_call(tc_name, tc_args)
+                                tool_calls_payload.append(
+                                    {
+                                        "name": tc_name,
+                                        "args": tc_args,
+                                        "reason": tc_reason,
+                                    }
+                                )
+                            reason = model_note or "; ".join(
+                                tc["reason"]
+                                for tc in tool_calls_payload
+                                if tc.get("reason")
+                            ) or None
                         else:
                             action = "generating"
+                            reason = "Composing response"
                     elif isinstance(message, HumanMessage):
                         action = "received_prompt"
+                        reason = "Understanding your request"
+                    elif isinstance(message, ToolMessage):
+                        action = "processing"
+                        content = ""
+                        tc_name = getattr(message, "name", None)
+                        if tc_name:
+                            tool_calls_payload = [
+                                {
+                                    "name": tc_name,
+                                    "args": None,
+                                    "reason": f"Received results from {tc_name}",
+                                }
+                            ]
+                        reason = (
+                            f"Received results from {tc_name}"
+                            if tc_name
+                            else "Processing tool results"
+                        )
                     else:
                         action = "processing"
+                        reason = "Processing"
 
                     # Extract token usage information
                     tokens = None
-                    if hasattr(message, "usage_metadata") and message.usage_metadata:
+                    if isinstance(message, AIMessage) and message.usage_metadata:
                         tokens = TokenCount(
                             input_tokens=message.usage_metadata.get("input_tokens"),
                             output_tokens=message.usage_metadata.get("output_tokens"),
@@ -263,22 +347,22 @@ async def stream_chat_events(
 
                     # Check if response is from cache
                     is_cached = False
-                    if hasattr(message, "metadata") and isinstance(
-                        message.metadata, dict
-                    ):
-                        is_cached = message.metadata.get("cached", False)
+                    raw_metadata = getattr(message, "metadata", None)
+                    if isinstance(raw_metadata, dict):
+                        is_cached = bool(raw_metadata.get("cached", False))
 
                     # Prepare the event data
                     event_data = {
                         "thread_id": thread_id,
                         "type": message_type,
-                        "content": message.content.strip(),
+                        "content": content,
                         "tokens": (
                             tokens.model_dump(exclude_none=True) if tokens else None
                         ),
                         "is_cached": is_cached,
                         "action": action,
-                        "tool_name": tool_name,
+                        "tool_calls": tool_calls_payload,
+                        "reason": reason,
                     }
 
                     # Yield as SSE formatted data

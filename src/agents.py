@@ -25,15 +25,18 @@ from src.store import get_vector_store
 
 
 @dynamic_prompt
-def system_prompt(request: ModelRequest) -> str:
-    admin_name = request.runtime.context.get("admin_name", "Admin")
+def system_prompt(request: ModelRequest[tools.Context]) -> str:
+    context = request.runtime.context
+    admin_name = (
+        context.get("admin_name", "Admin") if isinstance(context, dict) else "Admin"
+    )
 
     return PromptTemplate.from_file(
-        os.getenv("SYSTEM_PROMPT_PATH"), partial_variables={"admin_name": admin_name}
+        os.environ["SYSTEM_PROMPT_PATH"], partial_variables={"admin_name": admin_name}
     ).format()
 
 
-class ChatCache(AgentMiddleware):
+class ChatCache(AgentMiddleware[Any, tools.Context]):
     def __init__(self, vector_store: Milvus):
         self.vector_store = vector_store
 
@@ -47,12 +50,17 @@ class ChatCache(AgentMiddleware):
         if not isinstance(last_message, HumanMessage):
             return
 
-        if not self.vector_store.client.has_collection(
-            self.vector_store.collection_name
+        if (
+            self.vector_store.client is None
+            or not self.vector_store.client.has_collection(
+                self.vector_store.collection_name
+            )
         ):
             return
 
         query = last_message.content
+        if not isinstance(query, str):
+            return
         # Check if the same query has been asked before
         results = self.vector_store.similarity_search_with_relevance_scores(query, k=1)
         if not results or results[0][1] < 0.7:  # Use cache only if similarity is high
@@ -68,7 +76,7 @@ class ChatCache(AgentMiddleware):
         try:
             response_dict = json.loads(cached_response_json)
             cached_message = AIMessage(**response_dict)
-            cached_message.metadata = {"cached": True}
+            setattr(cached_message, "metadata", {"cached": True})
         except Exception as e:
             print(f"Failed to deserialize cached response: {e}")
             return
@@ -90,7 +98,8 @@ class ChatCache(AgentMiddleware):
 
         response = last_message
 
-        if hasattr(response, "metadata") and response.metadata.get("cached"):
+        raw_metadata = getattr(response, "metadata", None)
+        if isinstance(raw_metadata, dict) and raw_metadata.get("cached"):
             print("Response is from cache, not caching again.")
             return
 
@@ -113,12 +122,12 @@ class ChatCache(AgentMiddleware):
 @asynccontextmanager
 async def get_agent():
     chat_model = ChatCloudflareWorkersAI(
-        model_name=os.getenv("CF_CHAT_MODEL", "@cf/meta/llama-3.2-3b-instruct"),
+        model_name=os.getenv("CF_CHAT_MODEL", "@cf/google/gemma-4-26b-a4b-it"),
         temperature=0.7,
     )
 
     async with AsyncPostgresSaver.from_conn_string(
-        os.getenv("POSTGRES_URL")
+        os.environ["POSTGRES_URL"]
     ) as checkpointer:
         await checkpointer.setup()
         agent = create_agent(
